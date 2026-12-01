@@ -259,6 +259,20 @@
     "architecture": "x86_64 (Intel)"
   },
   {
+    "runner": "l-x86aavx512-32-160",
+    "instance_family": "m8a",
+    "vendor": "AMD",
+    "model": "AMD Turin",
+    "architecture": "x86_64 (AMD)"
+  },
+  {
+    "runner": "l-x86aavx512-8-64",
+    "instance_family": "r8a",
+    "vendor": "AMD",
+    "model": "AMD Turin",
+    "architecture": "x86_64 (AMD)"
+  },
+  {
     "runner": "l-x86iamx-14-27",
     "instance_family": "c7i",
     "vendor": "Intel",
@@ -987,6 +1001,13 @@
     "architecture": "ROCM"
   },
   {
+    "runner": "linux.rocm.gpu.rx7900.no-dind",
+    "instance_family": "amd-radeon-rx-7900-xt",
+    "vendor": "AMD",
+    "model": "AMD Radeon RX 7900 XT",
+    "architecture": "ROCM"
+  },
+  {
     "runner": "linux.rocm.gpu.gfx90a.1",
     "instance_family": "amd-mi250",
     "vendor": "AMD",
@@ -1212,6 +1233,20 @@
   },
   {
     "runner": "linux.rocm.gpu.mi210.2.test",
+    "instance_family": "amd-mi210",
+    "vendor": "AMD",
+    "model": "AMD MI210",
+    "architecture": "ROCM"
+  },
+  {
+    "runner": "linux.rocm.gpu.mi210.no-dind.1",
+    "instance_family": "amd-mi210",
+    "vendor": "AMD",
+    "model": "AMD MI210",
+    "architecture": "ROCM"
+  },
+  {
+    "runner": "linux.rocm.gpu.mi210.no-dind.2",
     "instance_family": "amd-mi210",
     "vendor": "AMD",
     "model": "AMD MI210",
@@ -1813,6 +1848,20 @@
     "architecture": "x86_64 (Intel)"
   },
   {
+    "runner": "t3",
+    "instance_family": "t3",
+    "vendor": "Intel",
+    "model": "Intel Skylake",
+    "architecture": "x86_64 (Intel)"
+  },
+  {
+    "runner": "t3a",
+    "instance_family": "t3a",
+    "vendor": "AMD",
+    "model": "AMD EPYC (Naples)",
+    "architecture": "x86_64 (AMD)"
+  },
+  {
     "runner": "c5n",
     "instance_family": "c5n",
     "vendor": "Intel",
@@ -2198,6 +2247,13 @@
     "architecture": "XPU"
   },
   {
+    "runner": "linux.xe.xpu.dist.8gpu",
+    "instance_family": "XPU",
+    "vendor": "Intel",
+    "model": "Intel XPU",
+    "architecture": "XPU"
+  },
+  {
     "runner": "macos-m1-15",
     "instance_family": "apple-m1",
     "vendor": "Apple",
@@ -2248,6 +2304,13 @@
   },
   {
     "runner": "nv-l-arm64grace-16-200-gb300",
+    "instance_family": "GB300",
+    "vendor": "Nvidia",
+    "model": "Nvidia GB300",
+    "architecture": "CUDA"
+  },
+  {
+    "runner": "nv-l-arm64grace-16-850-gb300-4",
     "instance_family": "GB300",
     "vendor": "Nvidia",
     "model": "Nvidia GB300",
