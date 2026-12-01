@@ -305,6 +305,14 @@ Either way, the AWS instance type is the bridge to
 `ci_reports/mappings/instance_vendor_translations.json`'s `instance_family`
 column, not something this repo can derive on its own from the label text.
 
+In particular, don't read the silicon vendor off an OSDC label's vendor
+letter. Per ci-infra's `osdc/docs/runner_naming_convention.md`, the `a`/`i`
+in `x86aavx512`/`x86iavx512` is an ISA style (AMD-style vs Intel-style), not
+the chip vendor. `l-x86aavx512-125-463` runs on Intel `m6i`, while
+`l-x86aavx512-32-160` and `l-x86aavx512-8-64` run on AMD `m8a`/`r8a`. Always
+map from the `instance_type` in the runner's definition under
+`osdc/modules/arc-runners*/defs/`.
+
 This lookup has been done once already. Two things came out of it besides
 new mapping-table rows:
 
