@@ -838,6 +838,26 @@ def render_coverage_gaps(gaps):
     return f"<h3>Coverage gaps</h3><p>None.</p>{mappings_link}"
 
 
+def render_lf_account_breakdown(lf_by_account, lf_total):
+    """Per-AWS-account split of the LF total, keyed by account name. Only
+    rendered when more than one account contributed -- with a single
+    account it would just repeat the total above."""
+    if len(lf_by_account) < 2:
+        return ""
+    rows = "\n".join(
+        f"<tr><td>{html.escape(name)}</td>"
+        f"<td>${sub['financials']:,.2f}</td>"
+        f"<td>{(sub['financials'] / lf_total * 100) if lf_total else 0:.1f}%</td></tr>"
+        for name, sub in sorted(lf_by_account.items(), key=lambda kv: -kv[1]["financials"])
+    )
+    return (
+        "<table><thead><tr><th>AWS account</th><th>Cost</th><th>Share</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table>"
+        "<p><em>Each account's usage comes from its own AWS billing export and "
+        "is already included in the LF total above.</em></p>"
+    )
+
+
 def compute_month_totals(year_month):
     """Loads one month's FOCUS + ClickHouse extracts and buckets them by
     architecture/OS -- the shared computation behind both render_report()
@@ -855,6 +875,10 @@ def compute_month_totals(year_month):
     lf_total = sum(focus["financials"].values())
     lf_runtime_total = sum(focus["runtime"].values())
     provenance = focus.get("x_Provenance", "focus_export")
+    # Optional: only FOCUS extracts written since multi-account support have
+    # it (sheet-imported months and older extracts don't). Already folded
+    # into lf_total -- this is a breakdown, not extra money.
+    lf_by_account = focus.get("x_ByAccount") or {}
 
     with open(ch_dir / "meta_by_runner_type.json") as f:
         meta_rows = json.load(f)
@@ -946,6 +970,7 @@ def compute_month_totals(year_month):
     return {
         "provenance": provenance,
         "lf_total": lf_total,
+        "lf_by_account": lf_by_account,
         "meta_total": meta_total,
         "amd_total": amd_total,
         "combined_total": combined_total,
@@ -1253,6 +1278,7 @@ none applies.</p>
 def render_report(year_month):
     totals = compute_month_totals(year_month)
     lf_total = totals["lf_total"]
+    lf_account_breakdown = render_lf_account_breakdown(totals["lf_by_account"], lf_total)
     meta_total = totals["meta_total"]
     amd_total = totals["amd_total"]
     combined_total = totals["combined_total"]
@@ -1361,7 +1387,7 @@ def render_report(year_month):
 <h1>PyTorch Foundation CI Report -- {html.escape(year_month)}</h1>
 
 <div class="banner">
-  <strong>Data trust:</strong> Data from the PyTorch Foundation AWS account
+  <strong>Data trust:</strong> Data from the PyTorch Foundation AWS accounts
   (LF, below) is billing-grade and trusted. Figures from PyTorch HUD (Meta)
   and AMD-provided pricing are <strong>estimates</strong>, not confirmed
   real costs -- we don't have ground truth for either. This report does
@@ -1379,6 +1405,7 @@ def render_report(year_month):
 
 <h2>LF (from AWS FOCUS export -- trusted)</h2>
 <p>Total: ${lf_total:,.2f}</p>
+{lf_account_breakdown}
 
 <h2>Meta (from ClickHouse -- estimated)</h2>
 <p>Estimated total: ${meta_total:,.2f}</p>

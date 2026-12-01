@@ -64,10 +64,65 @@ caveat must appear on every page, not just a README/footnote once.
 
 | Section | Source | Fidelity |
 |---|---|---|
-| LF Financials + LF Runtime | FOCUS Parquet export (S3) via `ci_reports/focus_extract.py` | Exact match to the sheet, verified to the cent for a full month |
+| LF Financials + LF Runtime | FOCUS Parquet export (S3) via `ci_reports/focus_extract.py` — one member-account export per LF AWS account, summed (see "More than one LF AWS account" below) | Exact match to the sheet, verified to the cent for a full month (main account) |
 | Meta cost/duration by runner type | ClickHouse `misc.runner_cost`, `owning_account='meta'`, minus LF-hosted runner types (see below) | Recomputed, see below — will not byte-match old published sheets |
 | AMD cost/duration by runner type | Same table, `owning_account='amd'`; cost is always 0 upstream, derived from duration × GPU count × a per-model multiplier | Recomputed, methodology-verified, not byte-matched |
 | Intel-jobs breakout (LF / Meta) | Same table, filtered by job-name regex; scoped to `owning_account` `linux_foundation`/`meta` specifically (not "not LF") so AMD, whose cost is always 0 upstream, can't bleed into either side. `meta` rows on LF-hosted runner types are moved to the LF side | Recomputed; carved out of LF's/Meta's own architecture totals into an explicit "XPU" bucket rather than added on top, see `redistribute_intel_jobs_to_xpu()` in `ci_reports/render.py` |
+
+### More than one LF AWS account
+
+LF-hosted CI can span more than one AWS account — e.g. a Windows container
+CI proof-of-concept runs in its own sandbox account, funded from the main
+account's promotional credits through AWS credit sharing.
+
+Each PointFive FOCUS export is a **member-account** export, not a payer-wide
+one. Checked against several months of the main account's export: every row
+carries the main account's own `SubAccountId`, no row mentions any other
+account, and its `Credit` lines ("credit from account: <itself>") net to
+exactly the negative of its own `Usage` lines. So the main export does
+**not** show credits a linked account draws from the shared pool, nor that
+account's usage. Those land in the linked account's own export. Summing the
+two exports therefore doesn't double count anything, and it is the only way
+to see the linked account's spend.
+
+The sandbox account's own export confirms this from the other side. Its rows
+carry only its own `SubAccountId`. Its `Credit` lines name the main account
+as the credit source ("credit from account: <main account>") and net its own
+`Usage`. Its schema is the same as the main export's.
+
+How it's handled:
+
+- `focus_extract.py` reads the primary bucket (`FOCUS_BUCKET`) plus any
+  `FOCUS_EXTRA_BUCKETS` (comma-separated, optional). Bucket names are runtime
+  config only, never committed. An extra bucket with no files for a month is
+  counted as zero (with a warning), since a sandbox account legitimately has
+  no data before it existed. An `aws` error (e.g. AccessDenied) fails the run
+  rather than silently under-reporting.
+- **Access is per account, not cross-account.** The `ci-reports-read-only`
+  permission set is assigned in each account that has an export bucket. Each
+  bucket is read with that account's own profile (`FOCUS_EXTRA_PROFILES`,
+  paired with `FOCUS_EXTRA_BUCKETS` by position; profile names are per-user,
+  so they come from the environment). This avoids editing the export
+  buckets' policies, which PointFive's own setup manages.
+- **Export folder is discovered per extra bucket.** PointFive names the
+  folder per export (`pointfive-focus-export/PointFive-FOCUS-<id>/`), so the
+  primary bucket's `FOCUS_PREFIX` doesn't fit other buckets. The extractor
+  lists `pointfive-focus-export/` and requires exactly one
+  `PointFive-FOCUS-*` folder. None or several is an error rather than a guess.
+- The same `ChargeCategory = 'Usage'` / `ListCost` rule applies to every
+  account. Linked-account numbers are pre-credit too, consistent with the
+  main account.
+- **Attribution: folded in, with a breakdown.** Every account's usage is
+  summed into the single LF total and flows through the same
+  architecture/OS mappings. `focus_totals.json` additionally carries
+  `x_ByAccount` (subtotals keyed by `SubAccountName` — never by account ID,
+  since the report is published), and the monthly report shows a per-account
+  table under the LF total when more than one account contributed. Trend is
+  unchanged (LF stays one series).
+- **Overlap guard.** Before summing, the extractor checks that no
+  `SubAccountId` appears in more than one bucket. If any bucket ever becomes
+  a payer-wide export that includes another configured account, the run
+  fails instead of double counting.
 
 ### ClickHouse never supplies cost or hours for LF-hosted capacity
 
@@ -827,6 +882,17 @@ synthetic-fixture tests in `tests/test_ci_metrics.py`.
 **Not in v1.** Queue time and fleet size (`misc.queue_times_24h_stats`,
 `misc.runner_fleet_count`) and pre-aggregated external-contributor counts
 (`misc.external_contribution_stats`) are possible later additions.
+
+## Open questions
+
+- **Windows POC bucket access (IOIT-33).** Granting `ci-reports-read-only`
+  in the Windows sandbox account is pending. Until it's applied, the first
+  real extractor run with that bucket hasn't happened, so the per-account
+  table hasn't been seen with real data. Once the `FOCUS_EXTRA_BUCKETS` field
+  exists in 1Password, remove the Makefile's `2>/dev/null || true` fallback
+  on its `op read`. The fallback only exists so `make focus` works before the
+  field is created. After that it would turn a failed read into a silently
+  missing account.
 
 ## Public-repo constraints
 

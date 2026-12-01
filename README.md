@@ -149,6 +149,30 @@ creating new items) — requires the
 to that account. Without `op`, ask whoever set up the FOCUS export for the
 value and export it directly.
 
+`FOCUS_EXTRA_BUCKETS` is optional: a comma-separated list of additional
+PointFive FOCUS export buckets, one per extra LF AWS account (e.g. a sandbox
+account that draws on the main account's shared credits). Each export only
+covers its own account, so they're summed into the same LF totals, with a
+per-account breakdown in `focus_totals.json` (`x_ByAccount`) and the report.
+Store it in the same `ci-reports-config` item as a `FOCUS_EXTRA_BUCKETS`
+field. See "More than one LF AWS account" in `specs/monthly-ci-report.md`.
+
+Each extra bucket is read with the `ci-reports-read-only` role **in that
+bucket's own account**. Set `FOCUS_EXTRA_PROFILES` to your local profile
+names for those accounts, comma-separated, in the same order as
+`FOCUS_EXTRA_BUCKETS`. Like `AWS_PROFILE`, this is per-user, so it isn't in
+1Password. If unset, every extra bucket uses `AWS_PROFILE`. With
+`aws-sso-cli`, run `aws-sso setup profiles` after a new account assignment so
+the profile exists in `~/.aws/config`. For example:
+
+```
+FOCUS_EXTRA_PROFILES="<WindowsPoCAccountName>:ci-reports-read-only" \
+  make focus YEAR_MONTH=2026-11
+```
+
+The export folder inside each extra bucket (`PointFive-FOCUS-<id>`) is found
+automatically; `FOCUS_PREFIX` only applies to the primary bucket.
+
 Note that the account's blanket `AWSReadOnlyAccess` permission set does
 **not** work for this — it denies `s3:GetObject` on the FOCUS bucket, which
 is why `ci-reports-read-only` exists as a separate, narrowly scoped role
@@ -163,7 +187,9 @@ committed):
   past month's raw Parquet out before this snapshot is captured, that month
   cannot be regenerated — re-run promptly after each month closes.
 - `focus_raw/` — the raw Parquet download (~230MB/month), re-downloadable
-  from the bucket at any time.
+  from the bucket at any time. Extra buckets download into
+  `focus_raw/extra-<hash>/` subdirectories (a short hash of the bucket name,
+  so the name itself isn't written to disk).
 
 ## Running the full pipeline locally
 
