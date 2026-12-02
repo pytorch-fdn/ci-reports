@@ -10,7 +10,8 @@ OP_ACCOUNT ?= pytorch.1password.com
 help:
 	@echo "Targets (override with e.g. make report YEAR_MONTH=2026-08):"
 	@echo "  sync         - uv sync (install deps into .venv/)"
-	@echo "  focus        - extract LF data from the AWS FOCUS export (needs AWS_PROFILE)"
+	@echo "  focus        - extract LF data from the AWS FOCUS export (needs AWS_PROFILE;"
+	@echo "                 FOCUS_EXTRA_PROFILES for extra accounts' buckets, see README)"
 	@echo "  clickhouse   - extract Meta/AMD/Intel-jobs slices from ClickHouse"
 	@echo "  ci-metrics   - extract CI Metrics slices (PRs, jobs, runtime by workflow) for YEAR_MONTH"
 	@echo "  ci-metrics-snapshot - build/update data/ci_metrics_snapshot.json"
@@ -35,6 +36,8 @@ focus:
 		exit 1; \
 	fi
 	FOCUS_BUCKET=$$(op read "op://Engineering/ci-reports-config/FOCUS_BUCKET" --account $(OP_ACCOUNT)) \
+	FOCUS_EXTRA_BUCKETS=$$(op read "op://Engineering/ci-reports-config/FOCUS_EXTRA_BUCKETS" --account $(OP_ACCOUNT) 2>/dev/null || true) \
+	FOCUS_EXTRA_PROFILES="$(FOCUS_EXTRA_PROFILES)" \
 	  uv run python -m ci_reports.focus_extract "$(AWS_PROFILE)" $(YEAR_MONTH)
 
 clickhouse:
