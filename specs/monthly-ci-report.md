@@ -41,7 +41,7 @@ proven first — plain generated static output, not yet served through
 Cloudflare. Provisioning the Cloudflare Workers Static Assets deploy (and
 wiring Access/Auth0 in front of it) was a deliberately separate, later
 effort, done once the data pipeline and rendering were trusted; see
-"Hosting" below for what was built and why R2 wasn't needed.
+"Hosting" below for what was built and why R2 doesn't serve the site.
 
 ## Data trust and caveats
 
@@ -273,13 +273,14 @@ so Trend's cross-month, cross-vendor aggregation doesn't silently mix units
 | AMD per-runner GPU cost multiplier | In-repo, committed, alongside the vendor/architecture mapping | Revisited: originally scoped as confidential AMD-supplied data requiring restricted R2 storage; simplified to in-repo per explicit decision, since the resulting figures are already labeled `EstimatedCost` (not a real cost) site-wide — worth revisiting again if AMD ever objects to the raw multiplier itself being public, as distinct from the estimated dollar figures it produces |
 | Architecture → hosting location / funder | In-repo, committed, `ci_reports/mappings/architecture_sources.json`, alongside the other two mapping files | Not secret; provider/site names only (`AWS`, `GCP`, `AMD lab`), no internal datacenter or lab identifiers; see "Architecture sources: Location and Funded By" below |
 | Finalized monthly snapshots | Deployed as part of the Workers Static Assets site (see "Hosting" below) | Contains PyTorch Foundation financial data; access is gated by Cloudflare Access, not bucket privacy — see Access control below |
+| Derived per-month data (the site build's inputs) | Private R2 bucket, written by the extraction machine and read by the deploy workflow (see "Hosting" below) | Same financial data, in more detail than the site shows. Bucket privacy and account-owned tokens scoped to that bucket gate it; raw FOCUS exports are never uploaded |
 
-R2 was the earlier working choice for object storage (private-by-default
+R2 was the earlier working choice for serving the site (private-by-default
 posture, no egress fees, an S3-compatible API for the finalize job's own
-write path) but is not used in v1 — see "Hosting" below for why Workers
-Static Assets was chosen instead. Per "Build order" above, hosting was
-deliberately deferred until the pipeline was proven with plain static
-output first.
+write path). It doesn't serve the site: see "Hosting" below for why Workers
+Static Assets was chosen instead. It now only stores the build's inputs.
+Per "Build order" above, hosting was deliberately deferred until the
+pipeline was proven with plain static output first.
 
 ## Mapping coverage checks
 
@@ -572,14 +573,65 @@ directory, well under a megabyte), a separate object store, an API token
 for it, and a bucket-privacy control (see Access control below) add
 operational surface without buying anything — Workers Static Assets
 deploys the directory the finalize job already produces, with no Worker
-script and no bucket. R2 remains an option worth revisiting if the site
-grows a genuine need to update data independently of a code deploy, or for
-"Future addition: real-time MTD" below.
+script and no bucket serving the site. R2 remains an option worth
+revisiting if the site grows a genuine need to update data independently
+of a code deploy, or for "Future addition: real-time MTD" below.
 
-The finalize job (which needs Python/duckdb for FOCUS Parquet, not
-runnable inside a V8 isolate) stays an external job (e.g. GitHub Actions,
-tying into the OIDC-role follow-up in `TODO.md`) that produces the site
-directory for a deploy to pick up.
+**Deploys run from GitHub Actions** (`.github/workflows/deploy.yml`). This
+supersedes the first deploys, which were run by hand from a laptop with a
+user-owned Cloudflare token. A user-owned token stops working, and nobody
+else can rotate it, once its owner leaves or loses access. The deploy now
+uses an account-owned token. The workflow runs on pushes to `main` that
+change the site, and on demand after a new month's data is uploaded. It
+builds the site with `make publish STRICT=1`, which fails instead of
+skipping a month, deploys it, then checks that an unauthenticated request is
+still redirected to Cloudflare Access.
+
+**The deploy token is limited to this one Worker plus the routes on its
+zone.** It has two policies:
+- **Workers → Editor**, scoped to the `ci-reports` Worker.
+- **Zone → Workers Routes → Edit** on `pytorch.org`.
+
+The deploy runs a full `wrangler deploy`, which re-applies the custom
+domain, `workers_dev: false` and `preview_urls: false` on every run. That
+keeps `wrangler.jsonc` the source of truth for how the site can be
+reached, and the zone permission is what that re-apply needs. Checked
+against the real Worker: without the zone permission the custom-domain
+step fails, and the per-Worker Editor role is enough once it's added.
+
+A deploy that skips triggers (`wrangler versions upload/deploy`) would
+work without the zone permission. It was rejected because nothing would
+then stop a dashboard change, such as turning on the `workers.dev` URL,
+from staying in place.
+
+**Report data lives in a private R2 bucket.** This partly supersedes "R2
+wasn't needed" above: R2 still doesn't serve the site, but it now holds the
+pipeline's *inputs*. The repo is public and `data/` is gitignored, so CI
+needs the data from somewhere else.
+
+- **What's stored:** what the build reads (each month's
+  `focus_totals.json` and ClickHouse slices, and the two snapshot files),
+  plus backup copies of each month's `financials.csv`/`runtime.csv` and
+  the pre-FOCUS sheet CSVs. Raw FOCUS exports stay on the machine that ran
+  the extraction.
+- **Uploads:** an allowlist sync from the extraction machine. It rebuilds
+  the snapshots first, so a new month is frozen before upload, and it
+  never deletes.
+- **Access:** account-owned R2 tokens scoped to that one bucket, read-only
+  for CI. The bucket has no public access.
+- **Why not a private GitHub repo:** tokens scoped to one bucket allow a
+  smaller, explicitly chosen audience than a private repo would.
+- **No version history:** R2 has no object versioning. The pre-FOCUS sheet
+  CSVs can't be recreated, so a bucket lock protects them from being
+  overwritten or deleted.
+- **The trend snapshot is uploaded with the data.** Its finalized months are
+  immutable, so a CI rebuild matches what the extraction machine published
+  and doesn't recompute past months.
+
+The extraction itself (which needs Python/duckdb for FOCUS Parquet, not
+runnable inside a V8 isolate) still runs by hand on a machine with the
+extraction credentials, which then uploads the derived data. Moving
+extraction into GitHub Actions too is the next phase, below.
 
 **Finalize trigger**: a monthly-scheduled **GitHub Actions workflow**
 (`cron`), not a Cloudflare Worker/Cron Trigger — Cron Triggers only invoke
@@ -587,11 +639,11 @@ Workers, which can't run the Python/duckdb finalize job either, so that
 would just add indirection without solving the runtime problem. The
 workflow authenticates to AWS via an OIDC role to read ClickHouse/FOCUS
 (the same OIDC-role need already flagged in `TODO.md`'s follow-ups), runs
-the finalize job, then deploys the resulting site via a separate
-Cloudflare API token — unrelated to the AWS OIDC auth, and unrelated to
-any SSO concern (same non-SSO write path already noted under Access
-control below). Deferred to a later phase; see "Build order" above — v1's
-first deploy is a manual, laptop-run `make deploy`.
+the finalize job, writes the new month's derived data to the R2 bucket,
+then triggers the deploy workflow above. The Cloudflare tokens it uses are
+unrelated to the AWS OIDC auth and to any SSO concern (same non-SSO write
+path already noted under Access control below). Still deferred: today only
+the deploy is automated, and the extraction runs by hand.
 
 Cloudflare Access gates the route behind Auth0 (see Access control below),
 via the Auth0 client already registered for this Cloudflare Zero Trust
@@ -628,7 +680,9 @@ Two separate controls, not to be conflated:
    which always sits behind Access, is the only route in. (This is the
    Workers Static Assets analogue of the accidental-`r2.dev`-exposure risk
    an earlier R2-based version of this section warned about — see
-   "Hosting" above for why R2 isn't used in v1.)
+   "Hosting" above for why R2 doesn't serve the site. The R2 bucket that
+   holds the build's inputs has public access and the `r2.dev` URL turned
+   off.)
 2. **Website/report access**: gated by LFID SSO, via **Auth0**, using the
    Auth0 client already registered for this Cloudflare Zero Trust team
    (`linuxfoundation/auth0-terraform`'s `pytorch_cloudflare` client) as the

@@ -12,6 +12,8 @@
   },
   // No public *.workers.dev URL or per-version preview URLs -- the only
   // way in must be the custom domain below, behind Cloudflare Access.
+  // Every `make deploy-site` (CI included) re-applies these and the routes
+  // below, so a change made in the dashboard is reverted on the next deploy.
   "workers_dev": false,
   "preview_urls": false,
   // pytorch.org is an Active zone in this account (registrar is DNSimple,

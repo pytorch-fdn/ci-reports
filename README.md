@@ -279,26 +279,88 @@ whitespace/line-ending rules editors should follow automatically.
 
 ## Deploying
 
-`make publish` assembles the site into `data/site/` (see `ci_reports/publish.py`).
-`make deploy` runs that, then deploys it with
+`make publish` assembles the site into `data/site/` (see `ci_reports/publish.py`),
+which is deployed with
 [`wrangler`](https://developers.cloudflare.com/workers/wrangler/) to
 Cloudflare Workers Static Assets, per `wrangler.jsonc` and
-`specs/monthly-ci-report.md`'s "Hosting" section:
+`specs/monthly-ci-report.md`'s "Hosting" section.
+
+### GitHub Actions (normal path)
+
+`.github/workflows/deploy.yml` builds and deploys the site from `main`. It
+runs on every push to `main` that touches the site's code, and on demand
+(**Run workflow** in the Actions tab). This repo has no report data, so the
+workflow downloads the derived per-month files from a private Cloudflare R2
+bucket. Then it runs `make publish STRICT=1` and `make deploy-site`, and
+checks that an unauthenticated request still gets redirected to Cloudflare
+Access.
+
+Monthly flow, from a laptop with the extraction credentials:
+
+```
+make report YEAR_MONTH=2026-12        # focus + clickhouse + render
+make ci-metrics YEAR_MONTH=2026-12
+make upload-data DRYRUN=1             # review what would be copied
+make upload-data
+```
+
+Then run the workflow by hand.
+
+`make upload-data` first rebuilds both snapshots, so the new month is frozen
+into them before it's uploaded. It then copies an allowlist of files:
+- **What the build reads:** each month's `focus_totals.json` and
+  `clickhouse/`, plus the two snapshot files.
+- **Backup copies:** each month's `financials.csv` and `runtime.csv`, and
+  `ternary/` (the pre-FOCUS sheet CSVs, which can't be recreated).
+
+It never copies raw FOCUS exports (`focus_raw/`) or rendered HTML, and it
+never deletes anything. R2 has no object versioning, so a deleted object
+can't be recovered.
+`make download-data` does the reverse, which is also a quick way to set up
+`data/` on a new machine.
+
+Both targets read `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`
+and `CLOUDFLARE_ACCOUNT_ID` from the environment if they're set. Otherwise
+they read them from [`pass`](https://www.passwordstore.org/) under
+`PASS_PREFIX` (default `sysadmin/services/cloudflare/pytorch`). The entries
+are `ci_reports_data_rw_access_key_id`,
+`ci_reports_data_rw_secret_access_key`, `ci_reports_data_bucket` and
+`account_id`. The R2 tokens are account-owned and limited to that one
+bucket: a read/write token for uploads and a read-only one for the
+workflow.
+
+The workflow's secrets are environment secrets on the `production`
+environment, which only `main` can use: `CLOUDFLARE_API_TOKEN`,
+`CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and
+`R2_BUCKET`. The deploy token is an account-owned token with two policies:
+- **Workers → Editor**, scoped to the `ci-reports` Worker only.
+- **Zone → Workers Routes → Edit** on `pytorch.org`.
+
+`wrangler deploy` needs the zone policy because it re-applies the custom
+domain on every run, even when nothing changed. Re-applying also keeps
+`workers_dev: false` and `preview_urls: false` in force. The token can't
+change any other Worker. The workflow's logs are public, so keep anything
+it prints free of figures.
+
+`STRICT=1` makes `make publish` fail when a month would otherwise be
+skipped with a warning: no `report.html`, a month the trend or CI metrics
+snapshot can't compute, or a missing CI metrics snapshot. That way a
+partial site is never deployed.
+
+### Manual deploy (fallback)
 
 ```
 export CLOUDFLARE_ACCOUNT_ID=...
 export CLOUDFLARE_API_TOKEN=...
-make deploy
+make deploy        # publish + deploy-site
 ```
 
-Requires `npx` (Node.js) and `CLOUDFLARE_ACCOUNT_ID`/`CLOUDFLARE_API_TOKEN`
-exported in your shell beforehand (the token scoped to Workers Scripts:Edit
-on the account and Workers Routes/DNS on the target zone). Unlike
-`FOCUS_BUCKET`/`CH_*` above, `make deploy` does not fetch these from
-1Password itself — it only checks that both are already set and fails
-with a clear message otherwise. Keep them wherever you keep the rest of
-your Cloudflare credentials; neither is committed anywhere in this public
-repo.
+Requires `npx` (Node.js). Use the same deploy token as CI (in `pass` at
+`sysadmin/services/cloudflare/pytorch/ci_reports_deploy_token`). `make
+deploy` doesn't read the token itself. It only checks that both variables
+are set and fails with a clear message otherwise. The wrangler version is
+pinned in the Makefile's `WRANGLER` variable, so laptop and CI deploys
+match.
 
 The route is a custom domain only — `wrangler.jsonc` disables the
 `*.workers.dev` URL and per-version preview URLs — and must sit behind a
@@ -308,8 +370,9 @@ The Access policy and allowlist are maintained in the Cloudflare dashboard,
 not in this repo (they're not app config; see "Access control" in the
 spec).
 
-To roll back a bad deploy: `npx wrangler rollback` (with the same
-`CLOUDFLARE_ACCOUNT_ID`/`CLOUDFLARE_API_TOKEN` env vars set).
+To roll back a bad deploy, run `npx wrangler@4.177.0 rollback` (the
+version pinned in the Makefile), with the same
+`CLOUDFLARE_ACCOUNT_ID`/`CLOUDFLARE_API_TOKEN` env vars set.
 
 ## A note on Drive
 
