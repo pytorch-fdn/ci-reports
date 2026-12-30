@@ -296,6 +296,7 @@ dependencies from `package-lock.json` with `npm ci` and skips npm lifecycle
 scripts. It also installs Python dependencies as wheels from `uv.lock`
 and fails if the lock is stale. Tests and the site build run from the
 checkout without installing the project or resyncing dependencies.
+The R2 sync uses the [checksum-pinned AWS CLI](#updating-the-aws-cli-pin).
 After downloading, it runs `make publish STRICT=1` and `make deploy-site`, and
 checks that an unauthenticated request still gets redirected to Cloudflare
 Access.
@@ -351,6 +352,36 @@ it prints free of figures.
 skipped with a warning: no `report.html`, a month the trend or CI metrics
 snapshot can't compute, or a missing CI metrics snapshot. That way a
 partial site is never deployed.
+
+### Updating the AWS CLI pin
+
+Update the `Install pinned AWS CLI for R2` step in
+[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). No AWS or
+Cloudflare credentials are needed to prepare the update.
+
+1. Choose an exact AWS CLI v2 release. Follow
+   [AWS's versioned install instructions](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-version.html)
+   to import the AWS CLI Team signing key and confirm its full fingerprint.
+2. In a scratch directory, download the versioned Linux x86-64 ZIP (the CI
+   runner's platform) and its matching signature. Replace `<new-v2-version>`
+   with the release number, without a `v` prefix:
+
+   ```bash
+   version='<new-v2-version>'
+   archive="awscli-exe-linux-x86_64-${version}.zip"
+   url="https://awscli.amazonaws.com/$archive"
+   curl -fsSLo "$archive" "$url" &&
+     curl -fsSLo "$archive.sig" "$url.sig" &&
+     gpg --verify "$archive.sig" "$archive" &&
+     sha256sum "$archive"
+   ```
+
+3. Use the SHA-256 of the ZIP only if GPG verifies the signature and the
+   signing fingerprint matches the one AWS publishes. Commit the release
+   number as `AWS_CLI_VERSION` and the digest as `AWS_CLI_SHA256` together.
+   To check the update before merging, run only the install step on Linux
+   x86-64, without credentials. It should verify the digest before
+   unpacking and print the new release with `aws --version`.
 
 ### Manual deploy (fallback)
 

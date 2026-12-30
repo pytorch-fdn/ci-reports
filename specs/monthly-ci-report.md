@@ -594,7 +594,12 @@ directly instead of resolving or installing packages with the deploy token
 in its environment. CI also pins uv and Python and installs the runtime
 wheels from `uv.lock` before downloading private data. A stale lockfile
 fails the install. Tests and the build run from the checkout without
-dependency sync or an isolated build of the project.
+dependency sync or an isolated build of the project. R2 sync uses a
+versioned, checksum-verified AWS CLI rather than the runner's copy.
+The [AWS CLI update procedure](../README.md#updating-the-aws-cli-pin)
+verifies the release signature before changing the version and checksum.
+The runner stays on Ubuntu 24.04, but GitHub still updates that image
+and its system tools.
 
 **The deploy token is limited to this one Worker plus the routes on its
 zone.** It has two policies:
