@@ -37,6 +37,10 @@ jobs:
     if: github.repository == 'pytorch-fdn/ci-reports' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      UV_LOCKED: '1'
+      UV_MANAGED_PYTHON: '1'
+      UV_NO_SYNC: '1'
     # All secrets are environment secrets, limited to main.
     environment:
       name: production
@@ -48,6 +52,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
+          python-version: '3.12.16'
           checksum: '7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595'
           require-checksums: true
           enable-cache: false
@@ -58,6 +63,11 @@ jobs:
 
       - name: Install locked Wrangler dependencies
         run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
+
+      # Run from the checkout; only install wheels from uv.lock, not the
+      # local package (which would pull in an isolated build backend).
+      - name: Install locked Python dependencies
+        run: uv sync --no-install-project --no-build
 
       # Before the real data is on disk, so the synthetic-fixture tests
       # can't accidentally read it.

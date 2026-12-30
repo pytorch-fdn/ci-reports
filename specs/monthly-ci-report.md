@@ -591,7 +591,10 @@ CI and manual deploys use Wrangler from the same committed npm lockfile.
 CI installs it with `npm ci` and lifecycle scripts disabled before
 downloading private data. The deploy step invokes the installed binary
 directly instead of resolving or installing packages with the deploy token
-in its environment.
+in its environment. CI also pins uv and Python and installs the runtime
+wheels from `uv.lock` before downloading private data. A stale lockfile
+fails the install. Tests and the build run from the checkout without
+dependency sync or an isolated build of the project.
 
 **The deploy token is limited to this one Worker plus the routes on its
 zone.** It has two policies:

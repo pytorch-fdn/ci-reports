@@ -293,7 +293,10 @@ runs on every push to `main` that touches the site's code, and on demand
 workflow downloads the derived per-month files from a private Cloudflare R2
 bucket. Before downloading, it installs Wrangler and its transitive
 dependencies from `package-lock.json` with `npm ci` and skips npm lifecycle
-scripts. Then it runs `make publish STRICT=1` and `make deploy-site`, and
+scripts. It also installs Python dependencies as wheels from `uv.lock`
+and fails if the lock is stale. Tests and the site build run from the
+checkout without installing the project or resyncing dependencies.
+After downloading, it runs `make publish STRICT=1` and `make deploy-site`, and
 checks that an unauthenticated request still gets redirected to Cloudflare
 Access.
 
