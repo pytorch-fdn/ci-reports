@@ -291,7 +291,13 @@ Cloudflare Workers Static Assets, per `wrangler.jsonc` and
 runs on every push to `main` that touches the site's code, and on demand
 (**Run workflow** in the Actions tab). This repo has no report data, so the
 workflow downloads the derived per-month files from a private Cloudflare R2
-bucket. Then it runs `make publish STRICT=1` and `make deploy-site`, and
+bucket. Before downloading, it installs Wrangler and its transitive
+dependencies from `package-lock.json` with `npm ci` and skips npm lifecycle
+scripts. It also installs Python dependencies as wheels from `uv.lock`
+and fails if the lock is stale. Tests and the site build run from the
+checkout without installing the project or resyncing dependencies.
+The R2 sync uses the [checksum-pinned AWS CLI](#updating-the-aws-cli-pin).
+After downloading, it runs `make publish STRICT=1` and `make deploy-site`, and
 checks that an unauthenticated request still gets redirected to Cloudflare
 Access.
 
@@ -347,20 +353,53 @@ skipped with a warning: no `report.html`, a month the trend or CI metrics
 snapshot can't compute, or a missing CI metrics snapshot. That way a
 partial site is never deployed.
 
+### Updating the AWS CLI pin
+
+Update the `Install pinned AWS CLI for R2` step in
+[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). No AWS or
+Cloudflare credentials are needed to prepare the update.
+
+1. Choose an exact AWS CLI v2 release. Follow
+   [AWS's versioned install instructions](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-version.html)
+   to import the AWS CLI Team signing key and confirm its full fingerprint.
+2. In a scratch directory, download the versioned Linux x86-64 ZIP (the CI
+   runner's platform) and its matching signature. Replace `<new-v2-version>`
+   with the release number, without a `v` prefix:
+
+   ```bash
+   version='<new-v2-version>'
+   archive="awscli-exe-linux-x86_64-${version}.zip"
+   url="https://awscli.amazonaws.com/$archive"
+   curl -fsSLo "$archive" "$url" &&
+     curl -fsSLo "$archive.sig" "$url.sig" &&
+     gpg --verify "$archive.sig" "$archive" &&
+     sha256sum "$archive"
+   ```
+
+3. Use the SHA-256 of the ZIP only if GPG verifies the signature and the
+   signing fingerprint matches the one AWS publishes. Commit the release
+   number as `AWS_CLI_VERSION` and the digest as `AWS_CLI_SHA256` together.
+   To check the update before merging, run only the install step on Linux
+   x86-64, without credentials. It should verify the digest before
+   unpacking and print the new release with `aws --version`.
+
 ### Manual deploy (fallback)
 
 ```
+npm ci --include=dev --ignore-scripts --no-audit --no-fund
 export CLOUDFLARE_ACCOUNT_ID=...
 export CLOUDFLARE_API_TOKEN=...
 make deploy        # publish + deploy-site
 ```
 
-Requires `npx` (Node.js). Use the same deploy token as CI (in `pass` at
+Use the Node.js version pinned in the workflow and install dependencies before
+exporting deploy credentials. Use the same deploy token as CI (in `pass` at
 `sysadmin/services/cloudflare/pytorch/ci_reports_deploy_token`). `make
 deploy` doesn't read the token itself. It only checks that both variables
-are set and fails with a clear message otherwise. The wrangler version is
-pinned in the Makefile's `WRANGLER` variable, so laptop and CI deploys
-match.
+are set and fails with a clear message otherwise. CI and manual deploys use
+the local Wrangler binary from the same lockfile. To update Wrangler, change
+its exact version in `package.json` and commit the regenerated
+`package-lock.json` with it.
 
 The route is a custom domain only — `wrangler.jsonc` disables the
 `*.workers.dev` URL and per-version preview URLs — and must sit behind a
@@ -370,8 +409,7 @@ The Access policy and allowlist are maintained in the Cloudflare dashboard,
 not in this repo (they're not app config; see "Access control" in the
 spec).
 
-To roll back a bad deploy, run `npx wrangler@4.177.0 rollback` (the
-version pinned in the Makefile), with the same
+To roll back a bad deploy, run `./node_modules/.bin/wrangler rollback` with the same
 `CLOUDFLARE_ACCOUNT_ID`/`CLOUDFLARE_API_TOKEN` env vars set.
 
 ## A note on Drive

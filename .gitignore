@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 .venv/
+node_modules/
 .DS_Store
 data/
 __pycache__/
