@@ -23,7 +23,12 @@ DATA_ROOT = REPO_ROOT / "data"
 SITE_BUILD = DATA_ROOT / "site"
 
 
-def publish():
+def publish(strict=False):
+    """With strict=True (the GitHub Actions deploy), anything that would
+    otherwise be skipped with a warning -- a month without report.html, or a
+    missing CI metrics snapshot -- fails the publish, so an incomplete site
+    is never deployed."""
+    problems = []
     if SITE_BUILD.exists():
         shutil.rmtree(SITE_BUILD)
     shutil.copytree(SITE_SRC, SITE_BUILD)
@@ -59,6 +64,7 @@ def publish():
             "show as unpublished (run `make ci-metrics-snapshot`)",
             file=sys.stderr,
         )
+        problems.append("ci_metrics_snapshot.json missing")
 
     import json
 
@@ -72,6 +78,7 @@ def publish():
         report_path = DATA_ROOT / year_month / "report.html"
         if not report_path.exists():
             print(f"{year_month}: in snapshot but no report.html -- skipping", file=sys.stderr)
+            problems.append(f"{year_month}: no report.html")
             continue
         month_dir = reports_dir / year_month
         month_dir.mkdir(parents=True)
@@ -87,6 +94,15 @@ def publish():
     (mappings_dir / "index.html").write_text(render_mappings_page())
     print(f"Published mappings page to {mappings_dir}")
 
+    if strict and problems:
+        print(
+            f"--strict: {len(problems)} problem(s), refusing to publish an incomplete site:",
+            file=sys.stderr,
+        )
+        for problem in problems:
+            print(f"  {problem}", file=sys.stderr)
+        sys.exit(1)
+
 
 if __name__ == "__main__":
-    publish()
+    publish(strict="--strict" in sys.argv[1:])

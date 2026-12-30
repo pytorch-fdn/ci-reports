@@ -97,6 +97,10 @@ def main():
         print(f"\n{len(failed)} month(s) failed to compute (missing/bad data):")
         for year_month, detail in failed:
             print(f"  {year_month}: {detail}")
+        # --strict (the GitHub Actions deploy): a month that can't be
+        # computed would be missing from the trend chart, so stop instead.
+        if "--strict" in sys.argv[1:]:
+            sys.exit(1)
 
 
 if __name__ == "__main__":

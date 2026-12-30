@@ -309,6 +309,10 @@ def main():
             f"{len(skipped)} month(s) not extracted yet (run "
             f"`python -m ci_reports.ci_metrics_extract <YYYY-MM>`): {', '.join(skipped)}"
         )
+        # --strict (the GitHub Actions deploy): don't deploy a CI Metrics
+        # tab that is silently missing months.
+        if "--strict" in sys.argv[1:]:
+            sys.exit(1)
 
 
 if __name__ == "__main__":

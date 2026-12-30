@@ -1,0 +1,124 @@
+# SPDX-FileCopyrightText: 2026 The Linux Foundation
+#
+# SPDX-License-Identifier: Apache-2.0
+
+name: Deploy site to Cloudflare
+# Builds the site from the derived report data in the private R2 bucket and
+# deploys it to Cloudflare Workers Static Assets. See README.md's
+# "Deploying" section and the spec's "Hosting" section.
+#
+# This repo is public, and so are these logs. Every secret is masked, the
+# data download prints errors only, and the build prints month names and
+# counts, never figures. Keep it that way when changing this file.
+on:
+  # Run after `make upload-data` publishes a new month.
+  workflow_dispatch:
+  push:
+    branches: [main]
+    # Only what changes the built site or how it's deployed.
+    paths:
+      - 'ci_reports/**'
+      - 'wrangler.jsonc'
+      - 'Makefile'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/deploy.yml'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-site
+  cancel-in-progress: false
+jobs:
+  deploy:
+    # Never from a fork or a non-main ref. There is deliberately no
+    # pull_request trigger, so a PR can't reach the production secrets.
+    if: github.repository == 'pytorch-fdn/ci-reports' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      UV_LOCKED: '1'
+      UV_MANAGED_PYTHON: '1'
+      UV_NO_SYNC: '1'
+    # All secrets are environment secrets, limited to main.
+    environment:
+      name: production
+      url: https://ci-reports.pytorch.org
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.14'
+          python-version: '3.12.16'
+          checksum: '7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595'
+          require-checksums: true
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.23.4'
+          package-manager-cache: false
+
+      - name: Install locked Wrangler dependencies
+        run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
+
+      # Run from the checkout; only install wheels from uv.lock, not the
+      # local package (which would pull in an isolated build backend).
+      - name: Install locked Python dependencies
+        run: uv sync --no-install-project --no-build
+
+      # Before the real data is on disk, so the synthetic-fixture tests
+      # can't accidentally read it.
+      - name: Run tests
+        run: make test
+
+      - name: Install pinned AWS CLI for R2
+        shell: bash
+        env:
+          AWS_CLI_VERSION: '2.37.0'
+          AWS_CLI_SHA256: '842b0b9380a717eea99c94ed788af6addb926f4f14a225e7926f9207d2f35203'
+        run: |
+          install_dir="$(mktemp -d "$RUNNER_TEMP/ci-reports-aws.XXXXXX")"
+          archive="$install_dir/awscliv2.zip"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$archive" \
+            "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-${AWS_CLI_VERSION}.zip"
+          printf '%s  %s\n' "$AWS_CLI_SHA256" "$archive" | sha256sum --check
+          unzip -q "$archive" -d "$install_dir"
+          "$install_dir/aws/install" --install-dir "$install_dir/cli" --bin-dir "$install_dir/bin"
+          "$install_dir/bin/aws" --version
+          printf '%s\n' "$install_dir/bin" >> "$GITHUB_PATH"
+
+      - name: Download report data from R2
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: make download-data
+
+      # STRICT=1: fail on any month that would otherwise be skipped with a
+      # warning, so a partial site is never deployed.
+      - name: Build site
+        run: make publish STRICT=1
+
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: make deploy-site
+
+      # The site must never be reachable without Cloudflare Access: an
+      # unauthenticated request has to be redirected to the Access login.
+      - name: Check the site is behind Cloudflare Access
+        run: |
+          read -r code location < <(curl -sS -o /dev/null --max-time 20 \
+            -w '%{http_code} %{redirect_url}\n' https://ci-reports.pytorch.org/)
+          if [[ "$code" =~ ^30[1278]$ && "$location" =~ ^https://[a-z0-9-]+\.cloudflareaccess\.com/ ]]; then
+            echo "Unauthenticated request redirected to Cloudflare Access (HTTP $code)"
+            exit 0
+          fi
+          echo "::error::Expected a redirect to Cloudflare Access, got HTTP $code"
+          exit 1

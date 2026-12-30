@@ -520,7 +520,10 @@ def render_pivot_table(
     if format_value is None:
         format_value = lambda v: f"${v:,.2f}"
     extra_columns = extra_columns or []
-    ordered_keys = sorted(row_keys, key=lambda k: -totals.get(k, 0.0))
+    # Ties (usually the zero rows) break by name. row_keys is often a set,
+    # whose order changes between runs with Python's per-process string
+    # hashing, so without this the same data renders different HTML.
+    ordered_keys = sorted(row_keys, key=lambda k: (-totals.get(k, 0.0), k))
     extra_headers_html = "".join(f"<th>{html.escape(header)}</th>" for header, _ in extra_columns)
     rows_html = "\n".join(
         f"<tr><td>{html.escape(key)}</td>"
