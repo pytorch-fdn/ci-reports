@@ -291,7 +291,9 @@ Cloudflare Workers Static Assets, per `wrangler.jsonc` and
 runs on every push to `main` that touches the site's code, and on demand
 (**Run workflow** in the Actions tab). This repo has no report data, so the
 workflow downloads the derived per-month files from a private Cloudflare R2
-bucket. Then it runs `make publish STRICT=1` and `make deploy-site`, and
+bucket. Before downloading, it installs Wrangler and its transitive
+dependencies from `package-lock.json` with `npm ci` and skips npm lifecycle
+scripts. Then it runs `make publish STRICT=1` and `make deploy-site`, and
 checks that an unauthenticated request still gets redirected to Cloudflare
 Access.
 
@@ -350,17 +352,20 @@ partial site is never deployed.
 ### Manual deploy (fallback)
 
 ```
+npm ci --include=dev --ignore-scripts --no-audit --no-fund
 export CLOUDFLARE_ACCOUNT_ID=...
 export CLOUDFLARE_API_TOKEN=...
 make deploy        # publish + deploy-site
 ```
 
-Requires `npx` (Node.js). Use the same deploy token as CI (in `pass` at
+Use the Node.js version pinned in the workflow and install dependencies before
+exporting deploy credentials. Use the same deploy token as CI (in `pass` at
 `sysadmin/services/cloudflare/pytorch/ci_reports_deploy_token`). `make
 deploy` doesn't read the token itself. It only checks that both variables
-are set and fails with a clear message otherwise. The wrangler version is
-pinned in the Makefile's `WRANGLER` variable, so laptop and CI deploys
-match.
+are set and fails with a clear message otherwise. CI and manual deploys use
+the local Wrangler binary from the same lockfile. To update Wrangler, change
+its exact version in `package.json` and commit the regenerated
+`package-lock.json` with it.
 
 The route is a custom domain only — `wrangler.jsonc` disables the
 `*.workers.dev` URL and per-version preview URLs — and must sit behind a
@@ -370,8 +375,7 @@ The Access policy and allowlist are maintained in the Cloudflare dashboard,
 not in this repo (they're not app config; see "Access control" in the
 spec).
 
-To roll back a bad deploy, run `npx wrangler@4.177.0 rollback` (the
-version pinned in the Makefile), with the same
+To roll back a bad deploy, run `./node_modules/.bin/wrangler rollback` with the same
 `CLOUDFLARE_ACCOUNT_ID`/`CLOUDFLARE_API_TOKEN` env vars set.
 
 ## A note on Drive

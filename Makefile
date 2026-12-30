@@ -4,8 +4,6 @@
 
 YEAR_MONTH ?= 2026-07
 OP_ACCOUNT ?= pytorch.1password.com
-# Pinned so a laptop deploy and the GitHub Actions deploy use the same wrangler.
-WRANGLER ?= wrangler@4.177.0
 # STRICT=1 makes the snapshot/publish steps fail on any month they would
 # otherwise skip with a warning, so CI never deploys a partial site.
 STRICT_FLAG = $(if $(STRICT),--strict)
@@ -94,12 +92,16 @@ deploy: publish
 	@$(MAKE) --no-print-directory deploy-site
 
 deploy-site:
+	@if [ ! -x node_modules/.bin/wrangler ]; then \
+		echo "Wrangler is not installed -- run npm ci --include=dev --ignore-scripts first" >&2; \
+		exit 1; \
+	fi
 	@if [ -z "$(CLOUDFLARE_ACCOUNT_ID)" ] || [ -z "$(CLOUDFLARE_API_TOKEN)" ]; then \
 		echo "CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN must both be exported first" >&2; \
 		exit 1; \
 	fi
 	@tag="$$(git rev-parse --short HEAD)-$$(date -u +%Y%m%d%H%M%S)"; \
-	npx --yes $(WRANGLER) deploy --tag "$$tag" --message "ci-reports $$tag"
+	./node_modules/.bin/wrangler deploy --tag "$$tag" --message "ci-reports $$tag"
 
 # The derived inputs the site is built from (focus_totals.json, clickhouse/,
 # the two snapshots), plus backup copies of the per-month CSVs and the

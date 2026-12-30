@@ -22,6 +22,8 @@ on:
       - 'Makefile'
       - 'pyproject.toml'
       - 'uv.lock'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/deploy.yml'
 permissions:
   contents: read
@@ -48,6 +50,9 @@ jobs:
         with:
           node-version: '22.23.4'
           package-manager-cache: false
+
+      - name: Install locked Wrangler dependencies
+        run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
 
       # Before the real data is on disk, so the synthetic-fixture tests
       # can't accidentally read it.

@@ -587,6 +587,12 @@ builds the site with `make publish STRICT=1`, which fails instead of
 skipping a month, deploys it, then checks that an unauthenticated request is
 still redirected to Cloudflare Access.
 
+CI and manual deploys use Wrangler from the same committed npm lockfile.
+CI installs it with `npm ci` and lifecycle scripts disabled before
+downloading private data. The deploy step invokes the installed binary
+directly instead of resolving or installing packages with the deploy token
+in its environment.
+
 **The deploy token is limited to this one Worker plus the routes on its
 zone.** It has two policies:
 - **Workers → Editor**, scoped to the `ci-reports` Worker.
